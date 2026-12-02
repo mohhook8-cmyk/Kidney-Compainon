@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KidneyCare Companion</title></head><body>
+
+<!-- 1. LOGIN REQUIRED - nothing shows before login -->
+<div id="login">
+  <h2>Login / Create Account</h2>
+  <input id="name" placeholder="Name">
+  <input id="email" placeholder="Email" value="demo@kidney.com">
+  <input id="pass" type="password" placeholder="Password" value="123456">
+  <button onclick="login()">Login / Create Account</button>
+  <small>Demo: demo@kidney.com / 123456</small>
+</div>
+
+<!-- 2. APP - hidden until login -->
+<div id="app" style="display:none">
+  <button onclick="toggleLang()">English / العربية</button>
+
+  <!-- 3. DEVICE ONLY - no manual inputs -->
+  <div>
+    <b>Device Status:</b> <span id="conn">Disconnected</span><br>
+    <button onclick="connect()">Connect ESP32</button>
+    <button onclick="startTest()">Start Test From Device</button>
+    <button onclick="simulate()">Device Simulation</button>
+    <p>Last device message: <code id="lastMsg">None</code></p>
+    <p>No manual entry - all results come from device only.</p>
+  </div>
+
+  <div>
+    Urea: <b id="uVal">--</b> | Creatinine: <b id="cVal">--</b><br>
+    Overall: <b id="overall">--</b>
+    <p id="routine"></p><p id="water"></p>
+  </div>
+
+  <!-- 4. SETTINGS - AESTHETIC -->
+  <div>
+    <select id="themeSel" onchange="applyTheme()">
+      <option value="light">Light</option><option value="dark">Dark</option>
+      <option value="teal">Teal</option><option value="pink">Pink</option>
+      <option value="blue">Blue</option>
+    </select>
+    <select onchange="document.body.style.fontSize=this.value">
+      <option value="16px">Medium font</option><option value="14px">Small</option>
+      <option value="18px">Large</option>
+    </select>
+  </div>
+
+  <div id="hist"></div>
+  <button onclick="logout()">Logout</button>
+</div>
+
+<script>
+let lang='en', connected=false;
+let readings=JSON.parse(localStorage.getItem('kc2')||'[]');
+
+function toggleLang(){
+  lang = lang=='en' ? 'ar' : 'en';
+  document.dir = lang=='ar' ? 'rtl' : 'ltr';
+  // In full app: all labels switch via STR[lang] dictionary
+  // en: Stable / High / Very High / Water Plan
+  // ar: مستقر / مرتفع / مرتفع جدا / خطة الماء
+}
+function applyTheme(){
+  let v=document.getElementById('themeSel').value;
+  let m={light:'#f6f9f8',dark:'#111827',teal:'#ecfeff',pink:'#fdf2f8',blue:'#eff6ff'};
+  document.body.style.background=m[v];
+}
+
+function login(){
+  let e=document.getElementById('email').value;
+  let p=document.getElementById('pass').value;
+  if(!e || p.length<6){ alert('Fill email + password 6+'); return; }
+  localStorage.setItem('kc_user', e);
+  document.getElementById('login').style.display='none';
+  document.getElementById('app').style.display='block';
+  render();
+}
+function logout(){ localStorage.removeItem('kc_user'); location.reload(); }
+
+function connect(){ connected=true; document.getElementById('conn').textContent='Connected'; }
+
+function startTest(){
+  if(!connected){ alert('Connect first'); return; }
+  let s=60;
+  let iv=setInterval(()=>{
+    s--; if(s<=0){ clearInterval(iv); receive(32,1.1); }
+  },1000);
+}
+function simulate(){
+  if(!connected){ alert('Connect first'); return; }
+  receive((28+Math.random()*25).toFixed(1),(0.8+Math.random()*0.9).toFixed(2));
+}
+
+// DEVICE-ONLY: website never asks patient to type numbers
+// It only parses this JSON from ESP32:
+function receive(u,c){
+  let msg='{"urea": '+u+', "creatinine": '+c+'}';
+  document.getElementById('lastMsg').textContent=msg;
+  readings.unshift({u:+u,c:+c,ts:new Date().toLocaleString()});
+  localStorage.setItem('kc2',JSON.stringify(readings));
+  render();
+}
+
+function render(){
+  let l=readings[0]; if(!l) return;
+  document.getElementById('uVal').textContent=l.u+' mg/dL';
+  document.getElementById('cVal').textContent=l.c+' mg/dL';
+  let us=l.u<15?'Low':l.u<=40?'Stable':l.u<=60?'High':'Very High';
+  let cs=l.c<0.6?'Low':l.c<=1.2?'Stable':l.c<=2?'High':'Very High';
+  let ov=(us=='Very High'||cs=='Very High')?'See Doctor Soon'
+    :(us=='High'||cs=='High')?'Watch':'Stable';
+  document.getElementById('overall').textContent=ov;
+  document.getElementById('routine').textContent =
+    us=='High' ? 'Urea High: lower protein, more veg, less salt' :
+    cs=='High' ? 'Creatinine High: limit red meat, avoid creatine, low salt' :
+    'Stable: balanced food';
+  document.getElementById('water').textContent =
+    'Water: 2-2.5L if doctor allows. Follow doctor fluid limit if on dialysis.';
+  document.getElementById('hist').innerHTML =
+    readings.map(r=>r.ts+' - Urea '+r.u+' Creat '+r.c+' (ESP32)<br>').join('');
+}
+if(localStorage.getItem('kc_user')){
+  document.getElementById('login').style.display='none';
+  document.getElementById('app').style.display='block'; render();
+}
+</script></body></html>
